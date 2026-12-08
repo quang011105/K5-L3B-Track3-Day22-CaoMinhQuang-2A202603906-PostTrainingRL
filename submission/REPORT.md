@@ -25,4 +25,20 @@ Paired bootstrap phân tầng theo họ, 2.000 lần với seed 2209, cho chênh
 
 Chọn trước held-out các ngưỡng trong `ACCEPTANCE.yaml`. Mức tăng pass@1 tối thiểu 0,03 đặt yêu cầu cải thiện có ý nghĩa thực tế. Cận dưới CI của mức tăng pass@1 phải lớn hơn 0 để có bằng chứng cải thiện. Mức tăng pass@4 tối thiểu 0 giữ khả năng tìm lời giải qua nhiều mẫu. Format rate tối thiểu 0,99 giữ hợp đồng đầu ra, phù hợp mức 0,99375 của Base trên dev. Cho phép mỗi họ giảm tối đa 0,05 để hạn chế suy giảm cục bộ. Cả hai checkpoint đạt các ngưỡng trên dev.
 
-Kết quả và quyết định held-out đang CHƯA ĐO vì cần commit khóa protocol trước khi sinh completion. CI phản ánh việc lấy mẫu lại ID trong các họ đã quan sát, chưa bao quát biến thiên giữa các seed train hoặc mọi họ bài mới. Hai profile khác nhau về dữ liệu, clip, loss, mask, reward và sampling, nên phép so sánh này chưa xác định tác động riêng của từng thành phần.
+CI phản ánh việc lấy mẫu lại ID trong các họ đã quan sát, chưa bao quát biến thiên giữa các seed train hoặc mọi họ bài mới. Hai profile khác nhau về dữ liệu, clip, loss, mask, reward và sampling, nên phép so sánh này chưa xác định tác động riêng của từng thành phần.
+
+## CP4 — Kết quả held-out
+
+Protocol được khóa tại commit `da2ea7d` trước khi sinh held-out. Nguồn kết quả là `results/metrics.json`, chấm lại từ `results/own/heldout.jsonl`, đủ 200 ID thuộc hai họ mới, mỗi họ 100 ID. Mỗi checkpoint có 800 mẫu thường và 200 mẫu greedy, tổng cộng 3.000 completion cho ba checkpoint. Pass@k lấy trung bình đều trên 200 ID, greedy accuracy trên 200 mẫu greedy, format rate trên 1.000 completion của mỗi checkpoint.
+
+| Checkpoint | Pass@1 | Pass@4 | Greedy accuracy | Format rate |
+|---|---|---|---|---|
+| Base | 53,25% | 86% | 56% | 99,6% |
+| GRPO | 94,125% | 99% | 99% | 99,4% |
+| DAPO | 98,25% | 99,5% | 99% | 99,9% |
+
+Với cùng cấu hình bootstrap đã khóa, chênh lệch pass@1 GRPO − Base là 40,875 điểm phần trăm, CI 95% [36,875; 44,875]. DAPO − Base là 45 điểm phần trăm, CI [41,125; 48,875]. DAPO − GRPO là 4,125 điểm phần trăm, CI [2,375; 6], không chứa 0. Nguồn là `comparisons` trong `results/metrics.json`.
+
+Cả hai checkpoint đạt đủ năm ngưỡng. DAPO có pass@1 theo họ `two_channels` là 98,75% và `two_sites` là 97,75%, so với Base lần lượt 36% và 70,5%. GRPO lần lượt đạt 93,75% và 94,5%. Quyết định theo protocol là `ACCEPT_DAPO` vì DAPO có mức tăng pass@1 so với Base lớn hơn. Kết quả phản ánh cấu hình, seed và hai họ held-out của lần chạy này.
+
+Một lỗi cụ thể của DAPO là ID `two_channels-0013`, `sample_idx=0`, mẫu thường, `truncated=False` trong `results/own/heldout.jsonl`. Model tính đúng 383 + 620 = 1003, 377 + 272 = 649, 1003 − 649 = 354 và ghi `Đáp số: 354`, nhưng thêm dòng `354` phía sau. Verifier C1 chấm 0 do dòng cuối sai hợp đồng, dù giá trị số đã tính đúng. Điều này cho thấy correctness theo C1 bao gồm cả yêu cầu về vị trí dòng đáp số.
