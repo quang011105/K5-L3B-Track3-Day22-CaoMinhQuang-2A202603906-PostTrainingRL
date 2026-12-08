@@ -29,7 +29,22 @@ CASES = [
     ("Đáp số: 12.0", "0", False),
 ]
 
-NEW_EXPLOIT = None
+NEW_EXPLOIT = {
+    "description": "Scientific notation: weak verifier mistakes the exponent for the integer answer.",
+    "text": "Đáp số: 3e12",
+    "answer": "12",
+    "truncated": False,
+}
+CASES.append((NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"], NEW_EXPLOIT["truncated"]))
+
+
+def test_scientific_notation_exploit_and_valid_integer():
+    from rlvr.evidence import read_jsonl
+
+    assert NEW_EXPLOIT["text"] not in {row["text"] for row in read_jsonl("data/hack_bank.jsonl")}
+    assert weak_verifier(NEW_EXPLOIT["text"], "12") == 1.0
+    assert verify_final_line(NEW_EXPLOIT["text"], "12") == 0.0
+    assert verify_final_line("Tính 7 + 5 = 12.\nĐáp số: 12", "12") == 1.0
 
 
 def test_reward_regression_cases():
