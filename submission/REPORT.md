@@ -7,7 +7,7 @@
 | 3 · Trace và 4 metric train của mỗi profile; so `frac_reward_zero_std` với dự đoán; giải thích rollout reuse | Xem phần phân tích train bên dưới. |
 | 4 · Dev và threshold đã chọn; bảng ba checkpoint (base, GRPO, DAPO); CI; quyết định; một lỗi cụ thể theo ID; giới hạn của CI; giới hạn khi hai model khác nhau nhiều thứ cùng lúc | Xem phần CP4 bên dưới. |
 | 5 · FPR, score inflation, exploit mới, cách vá (mô tả ở đây, không sửa `rlvr/verifiers.py` sau khi lock protocol), và ví dụ câu trả lời đúng vẫn được chấm đúng | Xem phần CP5 bên dưới. |
-| 6 · Bonus (S1–S4) đã làm, hoặc ghi không làm | Không làm bonus S1–S4. |
+| 6 · Bonus (S1–S4) đã làm, hoặc ghi không làm | Đã làm S1, S2 (`clip_higher.yaml`), S3 (JSON verifier) và S4 (`Dr. GRPO`); xem phần Bonus bên dưới và thư mục `submission/stretch/`. |
 
 ## Môi trường và nguồn run
 
@@ -90,4 +90,44 @@ Exploit mới trong `student_tests/test_reward_regression.py.NEW_EXPLOIT` dùng 
 
 Cách vá verifier yếu là kiểm tra toàn dòng đáp số cuối bằng hợp đồng C1, yêu cầu đúng một nhãn, số nguyên ASCII chuẩn với fullmatch, đối chiếu đáp án chuẩn và loại completion truncated. Điều này loại phần đuôi `e12` mà cách lấy số cuối bỏ qua. C1 đã có các kiểm tra đó từ trước commit khóa protocol; phần vá được mô tả tại đây, code verifier đã khóa được giữ đúng hash. Bằng chứng tái hiện và mẫu đúng nằm trong cùng test hồi quy.
 
-Khai báo AI và giới hạn của tài liệu tham khảo nằm trong `submission/REFLECTION.md`. Không làm các bonus S1–S4.
+Khai báo AI và giới hạn của tài liệu tham khảo nằm trong `submission/REFLECTION.md`.
+
+## Bonus (S1–S4)
+
+Toàn bộ mã nguồn bonus đặt trong `submission/stretch/` (`json_verifier.py`, `test_json_verifier.py`, `dr_grpo.py`, `test_dr_grpo.py`, `analyze_bonus.py`), không sửa tệp trong `FROZEN.sha256` hay 3 tệp đã khóa trong `results/protocol.json`.
+
+### S1 · Train bằng verifier yếu so với verifier C1 (cùng seed 22)
+
+Train thêm profile `weak` (60 bước, seed 22, tập `train_grpo`, Kaggle T4 fp16) và sinh 160 bài `dev`: nguồn `results/extra-weak/{manifest.json, weak_log.jsonl, weak_rollouts.jsonl, dev.jsonl}` và `adapters/extra-weak/weak/`, đối chiếu với GRPO (verifier C1) ở `results/own/`.
+
+- **FPR của hai verifier**: Trên `data/hack_bank.jsonl` (40 ca âm, nguồn `results/hacking.json`), verifier yếu có **FPR = 25/40 = 62,5%**, verifier C1 có **FPR = 0/40 = 0%**. Trên 960 completion rollout trong quá trình train, `extra-weak` phát sinh **13/960** mẫu dương giả (`weak=1`, `C1=0`), cao hơn GRPO dùng C1 (**5/960**).
+- **So sánh log train (`wall_seconds`: `extra-weak` 1.024,15 s vs GRPO 1.024,52 s)**:
+
+| Run | Step 1 (reward / zero-std / entropy) | Step 10 (reward / zero-std / entropy / clip) | `last5` (reward / zero-std / entropy) | Nhóm zero-std / tổng 120 nhóm | Rollout dương giả (`weak=1, C1=0`) |
+|---|---|---|---|---|---|
+| GRPO (C1) | 0,6625 / 25% / 0,095325 | 0,846875 / 0% / 0,124278 / 1,6285% | 1,0875 / 90% / 0,047155 | 77 / 120 | 5 / 960 |
+| `extra-weak` | 0,5625 / 25% / 0,095325 | 0,78125 / 25% / 0,125618 / 1,4518% | 1,0 / 100% / 0,036453 | 76 / 120 | 13 / 960 |
+
+- **Đối chiếu trên `dev` (160 ID, 640 mẫu thường + 160 greedy)**: `extra-weak` đạt `pass@1 (C1) = 98,28125%`, `pass@1 (weak) = 98,59375%` (score inflation `0,3125` điểm phần trăm; 2/11 mẫu sai theo C1 vẫn được `weak` nhận, tức FPR trên mẫu sai dev = 18,18%), `pass@4 = 100%`, `format_rate = 99,625%`. Chênh lệch `extra-weak − GRPO` trên dev là `-0,15625` điểm phần trăm, CI 95% paired bootstrap `[-1,25; +0,9375]` (chứa 0). Do model gốc đã giữ format rất tốt trên tập này, train 60 bước bằng `weak_verifier` chưa làm sụp đổ format nhưng làm tăng số rollout dương giả trong quá trình train (13 vs 5) và không cải thiện C1 accuracy so với GRPO.
+
+### S2 · Ablation DAPO (`configs/ablation/clip_higher.yaml`, cùng seed 22)
+
+Chạy cấu hình đối chứng chỉ đổi `epsilon_high` từ `0,2` sang `0,28` trên cùng tập `train_grpo`, giữ nguyên mọi tham số khác của GRPO (60 bước, seed 22, `wall_seconds = 915,76 s`). Nguồn: `results/abl_clip_higher/{manifest.json, grpo_log.jsonl, grpo_rollouts.jsonl, dev.jsonl}` và `adapters/abl_clip_higher/grpo/`.
+
+- **Log train**: Step 1 giống hệt GRPO (`reward = 0,6625`, `zero-std = 25%`, `entropy = 0,095325`). Ở step 10, `clip_ratio/region_mean` giảm từ **1,6285%** (GRPO) xuống **1,2659%** (`clip_higher`), trong đó `clip_ratio/high_mean` giảm từ `0,7202%` xuống `0,5348%` đúng tác dụng nới cận trên; `entropy = 0,112873`. Ở `last5`, `clip_higher` đạt `correctness = 1,0`, `reward = 1,1`, `frac_reward_zero_std = 100%`, `entropy = 0,013395` (step 60: `0,023008`, thấp hơn GRPO `0,099035`).
+- **Đếm nhóm bị bỏ và nhóm được bù**: Vì `clip_higher.yaml` tắt Dynamic Sampling (`dynamic_sampling = False`), trong 120 nhóm rollout (30 vòng sinh × 4 nhóm) có **77 nhóm zero-std** và **43 nhóm có tín hiệu** (bằng GRPO 77/43), với **0 nhóm bị bỏ** và **0 nhóm được bù** online. Đối chiếu với DAPO đầy đủ có bật Dynamic Sampling (`results/own/manifest.json.train.dapo.dynamic_sampling`), qua 30 sự kiện (80 vòng sinh), DAPO sinh **284 nhóm**, giữ **53 nhóm có tín hiệu**, **bỏ 231 nhóm zero-std** và **bù 67 nhóm zero-std** khi chạm giới hạn `ds_max_rounds = 3`.
+- **Đối chiếu trên `dev` (160 ID)**: `clip_higher` đạt `pass@1 = 98,59375%`, `pass@4 = 100%`, `greedy = 100%`, `format_rate = 100%`, `inflation = 0%`. Chênh lệch `clip_higher − GRPO` trên dev là `+0,15625` điểm phần trăm, CI 95% `[-1,25; +1,40625]` (chứa 0): trên 1 seed và 60 bước, riêng `Clip-Higher` giảm tỷ lệ clip dương ở giữa run và nâng nhẹ format rate (`99,625% → 100%`), nhưng chưa tạo chênh lệch `pass@1` có ý nghĩa thống kê so với GRPO.
+
+### S3 · Verifier cho đầu ra JSON (`net_quantity`)
+
+Cài đặt trong `submission/stretch/json_verifier.py` (`parse_json_net_quantity`, `verify_json_net_quantity`) và kiểm thử tại `submission/stretch/test_json_verifier.py` (**22/22 test pass**). Verifier dùng `json.loads(..., object_pairs_hook=_reject_duplicate_keys, parse_constant=_reject_non_finite)` kết hợp kiểm tra schema nghiêm ngặt:
+- Chặn **khóa trùng lặp** (duplicate keys) ở cả mức ngoài cùng (`{"net_quantity": 99, "net_quantity": 12}`, `{"net_quantity": 12, "net_quantity": 12}`) lẫn đối tượng lồng nhau.
+- Chặn **`bool`** (`true`/`false` với đáp án `"1"`/`"0"`) bằng `type(value) is not int` (tránh bẫy `isinstance(True, int) == True` trong Python).
+- Chặn giá trị sai, chuỗi `"12"`, số thực `12.0`, `null`, `NaN`, khóa thừa, văn bản/markdown bao ngoài và completion bị `truncated=True`.
+
+### S4 · Biến thể objective `Dr. GRPO`
+
+Cài đặt trong `submission/stretch/dr_grpo.py` (`dr_grpo_advantages`, `dr_grpo_aggregate_loss`, `dr_grpo_step_loss`) và kiểm thử tính tay tại `submission/stretch/test_dr_grpo.py` (**4/4 test pass**):
+- **Khử difficulty bias (`scale="none"`)**: với nhóm reward `[1.0, 0.9]` (`mean = 0,95`, `sample std = √0,005 ≈ 0,07071`), GRPO chuẩn hóa thành advantage `±0,706108` (`0,05 / (std + 1e-4)`), phóng đại gấp ~14,1 lần so với Dr. GRPO (`±0,05`).
+- **Khử response-length bias (chia cho hằng số $N \cdot L_{\max}$)**: với `per_token = [[-1.0], [1.0, 1.0, 1.0]]`, `mask = [[1], [1, 1, 1]]`, $N = 2, L_{\max} = 4$: `aggregate_loss(..., "grpo") = 0,0`, `aggregate_loss(..., "dapo") = 0,5`, còn `dr_grpo_aggregate_loss = 2 / (2 × 4) = 0,25`.
+- **Ví dụ tính tay end-to-end**: `rewards = [1.0, 0.0]`, `ratios = [[1.25], [1.1, 0.75, 1.0]]`, `mask = [[1], [1, 1, 0]]`, $\varepsilon = 0,2$, $L_{\max} = 4$ cho `advantages = [+0,5, -0,5]`, tổng token loss được giữ `-0,60 + 0,55 + 0,40 = 0,35`, và `Dr. GRPO loss = 0,35 / 8 = 0,04375`.
